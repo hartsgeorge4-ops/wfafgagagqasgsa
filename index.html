@@ -1,48 +1,41 @@
 <!DOCTYPE html>
 <html>
 <head>
-<title>3D Wave Defense FPS Enhanced</title>
+<title>3D Wave Defense FPS - Simplified</title>
 <style>
   body { margin: 0; overflow: hidden; background: #0f0f1a; }
   canvas { display: block; }
-  #instructions {
+  #ui {
     position: absolute;
-    width: 100%;
-    height: 100%;
-    text-align: center;
+    top: 10px;
+    left: 10px;
     color: white;
     font-family: sans-serif;
-    font-size: 24px;
-    background-color: rgba(0,0,0,0.75);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
+    font-size: 18px;
+    z-index: 10;
   }
 </style>
 </head>
 <body>
-<div id="instructions">Click to start (WASD + Mouse to move, Mouse click to shoot, 1/2=Wall/Turret, B=Place, G to switch guns)</div>
+<div id="ui">
+  <div id="wave">Wave: 1</div>
+  <div id="score">Score: 100</div>
+  <div id="mode">Mode: Wall</div>
+  <div id="gun">Gun: Pistol</div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/examples/js/controls/PointerLockControls.js"></script>
 
 <script>
 // Scene & Camera
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0f0f1a);
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+camera.position.set(0, 10, 20);
+
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
-
-// Controls
-const controls = new THREE.PointerLockControls(camera, renderer.domElement);
-document.getElementById("instructions").addEventListener('click', () => {
-  controls.lock();
-  document.getElementById("instructions").style.display = "none";
-});
-scene.add(controls.getObject());
 
 // Light
 const light = new THREE.DirectionalLight(0xffffff,1);
@@ -54,9 +47,9 @@ const gridHelper = new THREE.GridHelper(200, 40);
 scene.add(gridHelper);
 
 // Player
-const player = { position: controls.getObject().position, speed:0.5, health:100, gun:0 };
+const player = { position: camera.position.clone(), speed:0.5, gun:0, health:100 };
 
-// Gun types
+// Guns
 const guns = [
   { name:"Pistol", speed:0.7, color:0xffffff, damage:5 },
   { name:"Rifle", speed:1, color:0xffaa00, damage:8 },
@@ -71,7 +64,7 @@ document.addEventListener('keydown', e=>{
   if(e.key==='s') moveBackward=true;
   if(e.key==='a') moveLeft=true;
   if(e.key==='d') moveRight=true;
-  if(e.key==='g'){ player.gun = (player.gun+1)%guns.length; }
+  if(e.key==='g'){ player.gun = (player.gun+1)%guns.length; updateUI(); }
 });
 document.addEventListener('keyup', e=>{
   if(e.key==='w') moveForward=false;
@@ -84,39 +77,33 @@ document.addEventListener('keyup', e=>{
 let enemies = [];
 let bullets = [];
 let buildings = [];
-let wave=1;
-let score=100;
-const GRID=4;
+let wave = 1;
+let score = 100;
+const GRID = 4;
+
+// UI update
+function updateUI(){
+  document.getElementById("wave").innerText = "Wave: "+wave;
+  document.getElementById("score").innerText = "Score: "+score;
+  document.getElementById("mode").innerText = "Mode: Wall";
+  document.getElementById("gun").innerText = "Gun: "+guns[player.gun].name;
+}
 
 // Spawn wave
 function spawnWave(){
-  let enemyCount = wave*5;
-  let isBoss = wave%10===0;
-  if(isBoss) enemyCount=1;
-  for(let i=0;i<enemyCount;i++){
-    let size = isBoss?5:2;
+  for(let i=0;i<wave*5;i++){
+    let size=2;
     let geo = new THREE.BoxGeometry(size,size,size);
-    let mat = new THREE.MeshLambertMaterial({color:isBoss?0xff00ff:0xff0000});
-    let e = new THREE.Mesh(geo, mat);
+    let mat = new THREE.MeshLambertMaterial({color:0xff0000});
+    let e = new THREE.Mesh(geo,mat);
     e.position.set(Math.random()*40-20, size/2, -50-Math.random()*20);
-    e.hp = isBoss?50:2+wave;
-    e.speed = isBoss?0.03:0.05+wave*0.01;
+    e.hp = 2+wave;
+    e.speed = 0.05+wave*0.01;
     e.maxHp = e.hp;
-    e.size = size;
+    e.size=size;
     enemies.push(e);
     scene.add(e);
   }
-}
-
-// Health bars
-function createHealthBar(enemy){
-  const barGeo = new THREE.PlaneGeometry(enemy.size,0.3);
-  const barMat = new THREE.MeshBasicMaterial({color:0x00ff00});
-  const bar = new THREE.Mesh(barGeo, barMat);
-  bar.position.set(enemy.position.x, enemy.position.y+enemy.size/2+0.5, enemy.position.z);
-  bar.lookAt(camera.position);
-  enemy.healthBar = bar;
-  scene.add(bar);
 }
 
 // Shoot bullet
@@ -133,7 +120,6 @@ function shootBullet(pos, dir){
       b.position.copy(pos);
       b.velocity = spreadDir.clone().multiplyScalar(0.5+gun.speed/2);
       b.damage = gun.damage;
-      b.aoe = gun.aoe||false;
       bullets.push(b);
       scene.add(b);
     }
@@ -142,7 +128,6 @@ function shootBullet(pos, dir){
     b.position.copy(pos);
     b.velocity = dir.clone().multiplyScalar(0.5+gun.speed/2);
     b.damage = gun.damage;
-    b.aoe = gun.aoe||false;
     bullets.push(b);
     scene.add(b);
   }
@@ -150,98 +135,46 @@ function shootBullet(pos, dir){
 
 // Mouse shoot
 document.addEventListener('mousedown', ()=>{
-  const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
-  shootBullet(controls.getObject().position.clone().add(new THREE.Vector3(0,1,0)), dir);
+  const dir = new THREE.Vector3(0,0,-1);
+  dir.applyQuaternion(camera.quaternion);
+  shootBullet(camera.position.clone().add(new THREE.Vector3(0,1,0)), dir);
 });
-
-// Place buildings
-document.addEventListener('keypress', e=>{
-  if(e.key==='b'){
-    const x = Math.round(controls.getObject().position.x/GRID)*GRID;
-    const z = Math.round(controls.getObject().position.z/GRID)*GRID;
-    if(score>=20){
-      const wallGeo = new THREE.BoxGeometry(GRID,2,GRID);
-      const wallMat = new THREE.MeshLambertMaterial({color:0x888888});
-      const wall = new THREE.Mesh(wallGeo, wallMat);
-      wall.position.set(x,1,z);
-      wall.type="wall";
-      buildings.push(wall);
-      scene.add(wall);
-      score-=20;
-    }
-  }
-});
-
-// Turret
-const loader = new THREE.TextureLoader();
-const turretTexture = loader.load('https://threejsfundamentals.org/threejs/resources/images/wall.jpg');
-function placeTurret(x,z, type="rapid"){
-  if(score>=50){
-    const geo = new THREE.BoxGeometry(GRID,3,GRID);
-    const mat = new THREE.MeshLambertMaterial({map:turretTexture});
-    const t = new THREE.Mesh(geo, mat);
-    t.position.set(x,1.5,z);
-    t.type="turret";
-    if(type==="rapid") t.fireRate=0.02;
-    if(type==="aoe") t.fireRate=0.01;
-    if(type==="sniper") t.fireRate=0.005;
-    t.turretType=type;
-    buildings.push(t);
-    scene.add(t);
-    score-=50;
-  }
-}
 
 // Animate loop
 function animate(){
   requestAnimationFrame(animate);
 
-  // Player movement
+  // Move player
   let dir = new THREE.Vector3();
   if(moveForward) dir.z-=1;
   if(moveBackward) dir.z+=1;
   if(moveLeft) dir.x-=1;
   if(moveRight) dir.x+=1;
   dir.applyQuaternion(camera.quaternion);
-  controls.getObject().position.addScaledVector(dir, player.speed);
+  camera.position.addScaledVector(dir, player.speed);
+  player.position.copy(camera.position);
 
   // Enemy movement
   enemies.forEach((e,i)=>{
-    let target = controls.getObject().position;
+    let target = player.position;
     let moveDir = new THREE.Vector3().subVectors(target,e.position).normalize();
     e.position.add(moveDir.multiplyScalar(e.speed));
 
-    if(!e.healthBar) createHealthBar(e);
-    e.healthBar.position.set(e.position.x, e.position.y+e.size/2+0.5, e.position.z);
-    e.healthBar.lookAt(camera.position);
-    e.healthBar.scale.x = (e.hp/e.maxHp);
-
-    // Bullets collision
     bullets.forEach((b,bi)=>{
       if(b.position.distanceTo(e.position)<1.5){
-        if(b.aoe){
-          enemies.forEach(en=>{ if(en.position.distanceTo(b.position)<3) en.hp-=b.damage; });
-        } else e.hp-=b.damage;
-
+        e.hp -= b.damage;
         scene.remove(b);
         bullets.splice(bi,1);
-
         if(e.hp<=0){
-          // Death animation + explosion
-          const explosion = new THREE.Mesh(new THREE.SphereGeometry(1,8,8), new THREE.MeshBasicMaterial({color:0xffaa00}));
-          explosion.position.copy(e.position);
-          scene.add(explosion);
-          setTimeout(()=>scene.remove(explosion),300);
           scene.remove(e);
-          if(e.healthBar) scene.remove(e.healthBar);
           enemies.splice(i,1);
           score+=10;
+          updateUI();
         }
       }
     });
 
-    // Player collision
-    if(e.position.distanceTo(controls.getObject().position)<2){
+    if(e.position.distanceTo(player.position)<2){
       alert("Game Over! Score: "+score);
       location.reload();
     }
@@ -256,25 +189,18 @@ function animate(){
     }
   });
 
-  // Turrets shoot
-  buildings.forEach(b=>{
-    if(b.type==="turret" && enemies.length>0 && Math.random()<b.fireRate){
-      let target = enemies[Math.floor(Math.random()*enemies.length)];
-      let dir = new THREE.Vector3().subVectors(target.position,b.position).normalize();
-      if(b.turretType==="aoe") dir.aoe=true;
-      shootBullet(b.position.clone().add(new THREE.Vector3(0,1,0)), dir);
-    }
-  });
-
   // Next wave
   if(enemies.length===0){
     wave++;
+    updateUI();
     spawnWave();
   }
 
   renderer.render(scene,camera);
 }
 
+// Start game immediately
+updateUI();
 spawnWave();
 animate();
 </script>
